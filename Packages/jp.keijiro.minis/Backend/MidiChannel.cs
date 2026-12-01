@@ -81,8 +81,14 @@ namespace Minis.Backend
             if (_device == null)
                 return;
 
-            velocity = Math.Max(velocity, (byte)1);
-            _backend.QueueDeltaStateEvent(_device.GetNote(note), ref velocity);
+            _backend.QueueDeltaStateEvent(_device.GetNotePressure(note), ref velocity);
+
+            // Only touch the note if it's held, e-kits send pressure on their own for cymbal chokes
+            if (_activeNotes[note])
+            {
+                velocity = Math.Max(velocity, (byte)1);
+                _backend.QueueDeltaStateEvent(_device.GetNote(note), ref velocity);
+            }
         }
 
         public void ProcessCC(byte cc, byte value)
@@ -127,6 +133,7 @@ namespace Minis.Backend
             {
                 byte velocity = 0;
                 _backend.QueueDeltaStateEvent(_device.GetNote(note), ref velocity);
+                _backend.QueueDeltaStateEvent(_device.GetNotePressure(note), ref velocity);
                 _activeNotes[note] = false;
             }
         }
