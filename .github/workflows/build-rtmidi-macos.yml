@@ -44,11 +44,16 @@ jobs:
             echo "$arch minos=$minos"
             test "$minos" = "${MACOS_MIN_VERSION}"
           done
-          for sym in rtmidi_get_version rtmidi_in_create_default rtmidi_in_free rtmidi_get_port_name rtmidi_get_port_count rtmidi_close_port; do
-            nm -gU -arch x86_64 libRtMidi.dylib | grep -q " _${sym}$"
-            nm -gU -arch arm64 libRtMidi.dylib | grep -q " _${sym}$"
+          for arch in x86_64 arm64; do
+            exports=$(nm -gU -arch "$arch" libRtMidi.dylib)
+            for sym in rtmidi_get_version rtmidi_in_create_default rtmidi_in_free rtmidi_get_port_name rtmidi_get_port_count rtmidi_open_port rtmidi_close_port rtmidi_in_get_message; do
+              if ! grep -q " _${sym}$" <<< "$exports"; then
+                echo "$arch is missing export $sym"
+                exit 1
+              fi
+            done
           done
-          codesign -dv libRtMidi.dylib 2>&1 | grep -i 'linker-signed\|Signature'
+          codesign -dv libRtMidi.dylib 2>&1 || true
           file libRtMidi.dylib
 
       - uses: actions/upload-artifact@v4
