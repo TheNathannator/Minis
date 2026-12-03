@@ -1,0 +1,62 @@
+name: Build RtMidi (macOS universal)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/build-rtmidi-macos.yml
+
+env:
+  RTMIDI_VERSION: 6.0.0
+  MACOS_MIN_VERSION: "12.0"
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Download RtMidi source
+        run: |
+          curl -sSL -o rtmidi.tar.gz "https://github.com/thestk/rtmidi/archive/refs/tags/${RTMIDI_VERSION}.tar.gz"
+          tar xzf rtmidi.tar.gz
+
+      # Built directly rather than through CMake so the output name matches the
+      # plugin Minis loads (libRtMidi.dylib). Not re-signed with codesign: the
+      # linker's own ad-hoc signature is what loads reliably on current macOS.
+      - name: Build universal dylib
+        working-directory: rtmidi-${{ env.RTMIDI_VERSION }}
+        run: |
+          mkdir -p out
+          clang++ -std=c++11 -O2 -dynamiclib \
+            -arch x86_64 -arch arm64 \
+            -mmacosx-version-min="${MACOS_MIN_VERSION}" \
+            -D__MACOSX_CORE__ -DRTMIDI_EXPORT \
+            -install_name @rpath/libRtMidi.dylib \
+            RtMidi.cpp rtmidi_c.cpp \
+            -framework CoreMIDI -framework CoreAudio -framework CoreFoundation \
+            -o out/libRtMidi.dylib
+
+      - name: Verify architectures, minimum OS, and exports
+        working-directory: rtmidi-${{ env.RTMIDI_VERSION }}/out
+        run: |
+          lipo libRtMidi.dylib -verify_arch x86_64 arm64
+          for arch in x86_64 arm64; do
+            minos=$(vtool -arch "$arch" -show-build libRtMidi.dylib | awk '/minos/ { print $2 }')
+            echo "$arch minos=$minos"
+            test "$minos" = "${MACOS_MIN_VERSION}"
+          done
+          for arch in x86_64 arm64; do
+            exports=$(nm -gU -arch "$arch" libRtMidi.dylib)
+            for sym in rtmidi_get_version rtmidi_in_create_default rtmidi_in_free rtmidi_get_port_name rtmidi_get_port_count rtmidi_open_port rtmidi_close_port rtmidi_in_get_message; do
+              if ! grep -q " _${sym}$" <<< "$exports"; then
+                echo "$arch is missing export $sym"
+                exit 1
+              fi
+            done
+          done
+          codesign -dv libRtMidi.dylib 2>&1 || true
+          file libRtMidi.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libRtMidi-macos-universal
+          path: rtmidi-${{ env.RTMIDI_VERSION }}/out/libRtMidi.dylib
